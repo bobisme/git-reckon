@@ -183,7 +183,10 @@ fn absolute(path: &Path) -> Result<PathBuf, DiscoveryError> {
 }
 
 fn canonical_or_lexical(path: &Path) -> Result<PathBuf, DiscoveryError> {
-    match fs::canonicalize(path) {
+    // dunce: on Windows, std's canonicalize returns a `\\?\` verbatim path
+    // that never strip_prefix-matches the plain root, so every repository was
+    // shown by its full verbatim path. dunce returns the plain form when safe.
+    match dunce::canonicalize(path) {
         Ok(path) => Ok(path),
         Err(_) => Ok(lexical_normalize(path)),
     }
@@ -208,9 +211,11 @@ fn expand_tilde(path: &Path) -> Result<PathBuf, DiscoveryError> {
     if !matches!(components.next(), Some(Component::Normal(first)) if first == "~") {
         return Ok(path.to_path_buf());
     }
+    // Windows usually has no HOME; fall back to the platform home (the profile).
     let home = env::var_os("HOME")
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| DiscoveryError("cannot expand '~' because HOME is not set".to_owned()))?;
+        .or_else(|| env::home_dir().map(PathBuf::into_os_string))
+        .ok_or_else(|| DiscoveryError("cannot expand '~': no home directory found".to_owned()))?;
     Ok(PathBuf::from(home).join(components.as_path()))
 }
 

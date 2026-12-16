@@ -167,11 +167,15 @@ fn csv_uses_absolute_paths_escaping_and_a_synthetic_total() {
     report.excluded_extensions = &excluded_extensions;
     let output = render_csv(&report, Path::new("/work"));
 
+    // The relative repo is joined onto the root with the platform separator.
+    let sep = std::path::MAIN_SEPARATOR;
     assert_eq!(
         output,
-        "repo,commits,files,insertions,deletions,changed_lines\n\
-\"/work/name,with\"\"quote\",2,3,12345,5,12350\n\
+        format!(
+            "repo,commits,files,insertions,deletions,changed_lines\n\
+\"/work{sep}name,with\"\"quote\",2,3,12345,5,12350\n\
 TOTAL (1 project with changes),2,3,12345,5,12350\n"
+        )
     );
     assert!(!output.starts_with('#'));
 }
@@ -189,11 +193,14 @@ fn tsv_uses_tabs_and_quotes_only_fields_that_need_it() {
         Path::new("/work"),
     );
 
+    let sep = std::path::MAIN_SEPARATOR;
     assert_eq!(
         output,
-        "repo\tcommits\tfiles\tinsertions\tdeletions\tchanged_lines\n\
-\"/work/name\twith\"\"quote\"\t2\t3\t12345\t5\t12350\n\
+        format!(
+            "repo\tcommits\tfiles\tinsertions\tdeletions\tchanged_lines\n\
+\"/work{sep}name\twith\"\"quote\"\t2\t3\t12345\t5\t12350\n\
 TOTAL (1 project with changes)\t2\t3\t12345\t5\t12350\n"
+        )
     );
 }
 

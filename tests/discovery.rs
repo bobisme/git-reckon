@@ -150,7 +150,7 @@ fn expands_tilde_for_explicit_repositories() {
     let found = discover_repositories(Path::new("/"), &[tilde], &[], &[]).unwrap();
     assert_eq!(
         found[0].path,
-        temp.path().join("repo").canonicalize().unwrap()
+        dunce::canonicalize(temp.path().join("repo")).unwrap()
     );
 }
 
