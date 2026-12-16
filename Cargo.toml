@@ -2,6 +2,14 @@
 name = "git-reckon"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.87"
+description = "Commit and changed-line statistics across many Git repositories, by month or any date range"
+license = "MIT"
+repository = "https://github.com/bobisme/git-reckon"
+readme = "README.md"
+keywords = ["git", "statistics", "cli", "commits", "report"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/Cargo.lock"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

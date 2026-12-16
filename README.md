@@ -1,5 +1,7 @@
 # git-reckon
 
+![git-reckon: Commits and changed lines across many repositories. A hooded reckoner writes tallies of crosses and dashes into a vast ledger while hooded processions carry tablets out of many tunnels toward it, beneath twelve arched windows with only the last one lit.](docs/git-reckon.webp)
+
 `git-reckon` reports commit and changed-line statistics across Git repositories.
 It is a standalone Rust CLI. It does not require Python.
 Git discovers the executable as a subcommand, so `git-reckon` and `git reckon` are equivalent.
@@ -35,11 +37,17 @@ The same report is available as JSON, CSV, TSV, or stable line-oriented text.
 
 ## Install
 
-Install the current checkout:
+Install from crates.io (Rust 1.87 or newer):
+
+```console
+cargo install git-reckon
+git reckon --help
+```
+
+Or install the current checkout:
 
 ```console
 just install
-git reckon --help
 ```
 
 The install recipe removes the former Cargo-installed `gitstats` executable after a successful upgrade.
