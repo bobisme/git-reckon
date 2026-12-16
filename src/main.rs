@@ -54,6 +54,7 @@ fn main() -> ExitCode {
         excluded_extensions: &settings.excluded_extensions,
         results: &outcome.results,
         show_all: settings.show_all,
+        months: outcome.months.as_deref(),
     };
     let format = match settings.output_format {
         OutputFormat::Auto if io::stdout().is_terminal() => OutputFormat::Pretty,

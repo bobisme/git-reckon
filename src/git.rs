@@ -87,7 +87,20 @@ pub fn select_revisions(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedDateRange {
     start_expression: String,
+    start_timestamp: i64,
     inclusive_end: i64,
+}
+
+impl ResolvedDateRange {
+    /// Inclusive start, Unix seconds.
+    pub fn start_timestamp(&self) -> i64 {
+        self.start_timestamp
+    }
+
+    /// Exclusive end, Unix seconds.
+    pub fn end_timestamp(&self) -> i64 {
+        self.inclusive_end + 1
+    }
 }
 
 pub fn resolve_date_range(
@@ -109,6 +122,7 @@ pub fn resolve_date_range(
         .ok_or_else(|| GitError::new(repo, "range end is outside the supported timestamp range"))?;
     Ok(ResolvedDateRange {
         start_expression,
+        start_timestamp,
         inclusive_end,
     })
 }
@@ -130,10 +144,37 @@ fn rev_list_resolved(
     range: &ResolvedDateRange,
     author: Option<&str>,
 ) -> Result<Vec<String>, GitError> {
+    let stdout = run_rev_list(repo, range, author, None)?;
+    Ok(stdout.lines().map(str::to_owned).collect())
+}
+
+/// Like [`select_revisions_resolved`], but pairs each revision with its committer
+/// timestamp, the date the range filter applies to.
+pub fn select_timed_revisions_resolved(
+    repo: &Path,
+    range: &ResolvedDateRange,
+    author: Option<&str>,
+) -> Result<Vec<(String, i64)>, GitError> {
+    if !has_head(repo)? {
+        return Ok(Vec::new());
+    }
+    let stdout = run_rev_list(repo, range, author, Some("%ct"))?;
+    parse_timed_rev_list(repo, &stdout)
+}
+
+fn run_rev_list(
+    repo: &Path,
+    range: &ResolvedDateRange,
+    author: Option<&str>,
+    format: Option<&str>,
+) -> Result<String, GitError> {
     let mut command = Command::new("git");
     command.arg("rev-list");
     if let Some(author) = author {
         command.arg(format!("--author={author}"));
+    }
+    if let Some(format) = format {
+        command.arg(format!("--format={format}"));
     }
     command
         .arg(format!("--since-as-filter={}", range.start_expression))
@@ -147,9 +188,42 @@ fn rev_list_resolved(
     if !output.status.success() {
         return Err(command_failure(repo, "git rev-list", &output));
     }
+    decode_stdout(repo, output)
+}
 
-    let stdout = decode_stdout(repo, output)?;
-    Ok(stdout.lines().map(str::to_owned).collect())
+/// Parse `git rev-list --format=%ct`: a `commit <sha>` header line followed by
+/// the timestamp line for each revision.
+fn parse_timed_rev_list(repo: &Path, output: &str) -> Result<Vec<(String, i64)>, GitError> {
+    let mut revisions = Vec::new();
+    let mut pending: Option<&str> = None;
+    for line in output.lines() {
+        if let Some(sha) = line.strip_prefix("commit ") {
+            if let Some(previous) = pending.replace(sha) {
+                return Err(GitError::new(
+                    repo,
+                    format!("git rev-list gave no timestamp for {previous}"),
+                ));
+            }
+            continue;
+        }
+        let sha = pending
+            .take()
+            .ok_or_else(|| GitError::new(repo, format!("unexpected git rev-list line {line:?}")))?;
+        let timestamp = line.trim().parse::<i64>().map_err(|error| {
+            GitError::new(
+                repo,
+                format!("invalid commit timestamp {line:?} for {sha}: {error}"),
+            )
+        })?;
+        revisions.push((sha.to_owned(), timestamp));
+    }
+    if let Some(sha) = pending {
+        return Err(GitError::new(
+            repo,
+            format!("git rev-list gave no timestamp for {sha}"),
+        ));
+    }
+    Ok(revisions)
 }
 
 pub fn collect_repository_stats(
@@ -356,7 +430,29 @@ fn command_failure(repo: &Path, command: &str, output: &Output) -> GitError {
 mod tests {
     use std::path::Path;
 
-    use super::{at_midnight, parse_git_date, parse_numstat};
+    use super::{at_midnight, parse_git_date, parse_numstat, parse_timed_rev_list};
+
+    #[test]
+    fn pairs_revisions_with_their_timestamps() {
+        let parsed = parse_timed_rev_list(
+            Path::new("repo"),
+            "commit aaa\n1700000000\ncommit bbb\n42\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed,
+            [("aaa".to_owned(), 1_700_000_000), ("bbb".to_owned(), 42)]
+        );
+        assert!(
+            parse_timed_rev_list(Path::new("repo"), "")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(parse_timed_rev_list(Path::new("repo"), "commit aaa\ncommit bbb\n1\n").is_err());
+        assert!(parse_timed_rev_list(Path::new("repo"), "commit aaa\n").is_err());
+        assert!(parse_timed_rev_list(Path::new("repo"), "1\n").is_err());
+        assert!(parse_timed_rev_list(Path::new("repo"), "commit aaa\nsoon\n").is_err());
+    }
 
     #[test]
     fn completes_dates_without_a_clock() {

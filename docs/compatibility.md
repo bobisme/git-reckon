@@ -29,6 +29,9 @@ machine or workarounds for repaired tools.
 - Commits outside the requested range never enter the result.
 - Git's inclusive `--before` behavior is adjusted so adjacent ranges cannot
   count an exact end-boundary commit twice.
+- `--by month` is a Rust addition. It selects the whole range once, then
+  groups commits by committer timestamp into local calendar months, clipped to
+  the range. Each month equals a separate `--month` run in the same time zone.
 
 ## Author selection
 

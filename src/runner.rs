@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -5,13 +6,15 @@ use std::{panic, thread};
 
 use serde::Serialize;
 
+use crate::cli::{DateRange, GroupBy};
 use crate::config::Settings;
 use crate::discovery::{DiscoveryError, Repository, discover_repositories};
 use crate::git::{
-    Numstat, configured_author_email, numstat_for_revisions, resolve_date_range, select_revisions,
-    select_revisions_resolved,
+    Numstat, ResolvedDateRange, configured_author_email, numstat_for_revisions, resolve_date_range,
+    select_revisions, select_revisions_resolved, select_timed_revisions_resolved,
 };
 use crate::model::{AuthorMode, RepositoryStats, Totals};
+use crate::period::{MonthBucket, bucket_index, month_buckets};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
@@ -21,10 +24,13 @@ pub struct Diagnostic {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunOutcome {
+    /// Per-repository statistics over the whole range.
     pub results: Vec<RepositoryStats>,
     pub totals: Totals,
     pub errors: Vec<Diagnostic>,
     pub advice: Vec<Diagnostic>,
+    /// Per-month statistics when the run was grouped with `--by month`.
+    pub months: Option<Vec<MonthOutcome>>,
 }
 
 impl RunOutcome {
@@ -33,7 +39,36 @@ impl RunOutcome {
     }
 }
 
-pub fn collect(settings: &Settings) -> Result<RunOutcome, DiscoveryError> {
+/// One calendar month of a grouped run. `results` holds the same repositories, in
+/// the same order, as the run's overall results.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthOutcome {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub range: DateRange,
+    pub results: Vec<RepositoryStats>,
+    pub totals: Totals,
+}
+
+/// A run-level failure: nothing could be measured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunError(String);
+
+impl fmt::Display for RunError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RunError {}
+
+impl From<DiscoveryError> for RunError {
+    fn from(error: DiscoveryError) -> Self {
+        Self(error.to_string())
+    }
+}
+
+pub fn collect(settings: &Settings) -> Result<RunOutcome, RunError> {
     let repositories = discover_repositories(
         &settings.root,
         &settings.repositories,
@@ -46,18 +81,35 @@ pub fn collect(settings: &Settings) -> Result<RunOutcome, DiscoveryError> {
             totals: Totals::default(),
             errors: Vec::new(),
             advice: Vec::new(),
+            months: settings.group_by.map(|_| Vec::new()),
         });
     }
     let jobs = settings.jobs.map_or_else(default_jobs, |jobs| jobs.get());
-    let range = repositories
-        .iter()
-        .find(|repository| repository.path.join(".git").exists())
-        .and_then(|repository| {
-            resolve_date_range(&repository.path, &settings.range.start, &settings.range.end).ok()
-        });
+    let (range, buckets) = match settings.group_by {
+        None => {
+            let range = repositories
+                .iter()
+                .find(|repository| repository.path.join(".git").exists())
+                .and_then(|repository| {
+                    resolve_date_range(&repository.path, &settings.range.start, &settings.range.end)
+                        .ok()
+                });
+            (range, None)
+        }
+        Some(GroupBy::Month) => {
+            let range = resolve_shared_range(&repositories, &settings.range)?;
+            let buckets = month_buckets(
+                &settings.range,
+                range.start_timestamp(),
+                range.end_timestamp(),
+            )
+            .map_err(|error| RunError(format!("--by month: {error}")))?;
+            (Some(range), Some(buckets))
+        }
+    };
     let selections = map_bounded_ordered(&repositories, jobs, |repository| {
         panic::catch_unwind(panic::AssertUnwindSafe(|| {
-            select_one(repository, settings, range.as_ref())
+            select_one(repository, settings, range.as_ref(), buckets.as_deref())
         }))
         .unwrap_or_else(|_| SelectionOutcome {
             result: Err(Diagnostic {
@@ -91,12 +143,18 @@ pub fn collect(settings: &Settings) -> Result<RunOutcome, DiscoveryError> {
         .enumerate()
         .flat_map(|(repository_index, selection)| {
             selection
-                .revisions
-                .chunks(chunk_size)
-                .map(move |revisions| NumstatTask {
-                    repository_index,
-                    repo: &selection.repo,
-                    revisions,
+                .groups
+                .iter()
+                .enumerate()
+                .flat_map(move |(group_index, revisions)| {
+                    revisions
+                        .chunks(chunk_size)
+                        .map(move |revisions| NumstatTask {
+                            repository_index,
+                            group_index,
+                            repo: &selection.repo,
+                            revisions,
+                        })
                 })
         })
         .collect::<Vec<_>>();
@@ -105,7 +163,7 @@ pub fn collect(settings: &Settings) -> Result<RunOutcome, DiscoveryError> {
             numstat_for_revisions(task.repo, task.revisions, &settings.excluded_extensions)
         })) {
             Ok(result) => result
-                .map(|stats| (task.repository_index, stats))
+                .map(|stats| (task.repository_index, task.group_index, stats))
                 .map_err(|error| (task.repository_index, error.to_string())),
             Err(_) => Err((
                 task.repository_index,
@@ -114,45 +172,105 @@ pub fn collect(settings: &Settings) -> Result<RunOutcome, DiscoveryError> {
         }
     });
 
-    let mut accumulated = vec![Ok(Numstat::default()); selected.len()];
+    let mut accumulated = selected
+        .iter()
+        .map(|selection| Ok(vec![Numstat::default(); selection.groups.len()]))
+        .collect::<Vec<Result<Vec<Numstat>, String>>>();
     for outcome in task_outcomes {
         match outcome {
-            Ok((index, stats)) => {
-                if let Ok(current) = accumulated[index] {
-                    accumulated[index] = current
-                        .checked_add(&selected[index].repo, stats)
-                        .map_err(|error| error.to_string());
+            Ok((index, group, stats)) => {
+                if let Ok(groups) = &mut accumulated[index] {
+                    match groups[group].checked_add(&selected[index].repo, stats) {
+                        Ok(sum) => groups[group] = sum,
+                        Err(error) => accumulated[index] = Err(error.to_string()),
+                    }
                 }
             }
             Err((index, message)) => accumulated[index] = Err(message),
         }
     }
 
+    let group_count = buckets.as_ref().map_or(1, Vec::len);
     let mut results = Vec::with_capacity(selected.len());
-    for (selection, numstat) in selected.into_iter().zip(accumulated) {
-        match numstat {
-            Ok(numstat) => results.push(RepositoryStats {
-                repo: selection.repo,
-                author: selection.author,
-                commits: selection.revisions.len() as u64,
-                files: numstat.files,
-                insertions: numstat.insertions,
-                deletions: numstat.deletions,
-            }),
-            Err(message) => errors.push(Diagnostic {
-                repo: selection.repo,
-                message,
-            }),
+    let mut grouped_results = vec![Vec::with_capacity(selected.len()); group_count];
+    for (selection, numstats) in selected.into_iter().zip(accumulated) {
+        let numstats = match numstats.and_then(|numstats| {
+            let total = numstats
+                .iter()
+                .try_fold(Numstat::default(), |sum, &stats| {
+                    sum.checked_add(&selection.repo, stats)
+                })
+                .map_err(|error| error.to_string())?;
+            Ok((numstats, total))
+        }) {
+            Ok(numstats) => numstats,
+            Err(message) => {
+                errors.push(Diagnostic {
+                    repo: selection.repo,
+                    message,
+                });
+                continue;
+            }
+        };
+        let (per_group, total) = numstats;
+        let stats = |numstat: Numstat, commits: usize| RepositoryStats {
+            repo: selection.repo.clone(),
+            author: selection.author.clone(),
+            commits: commits as u64,
+            files: numstat.files,
+            insertions: numstat.insertions,
+            deletions: numstat.deletions,
+        };
+        for ((group_results, numstat), revisions) in grouped_results
+            .iter_mut()
+            .zip(per_group)
+            .zip(&selection.groups)
+        {
+            group_results.push(stats(numstat, revisions.len()));
         }
+        results.push(stats(total, selection.groups.iter().map(Vec::len).sum()));
     }
 
+    let months = buckets.map(|buckets| {
+        buckets
+            .into_iter()
+            .zip(grouped_results)
+            .map(|(bucket, results)| MonthOutcome {
+                month: bucket.label,
+                range: bucket.range,
+                totals: Totals::from_results(&results),
+                results,
+            })
+            .collect()
+    });
     let totals = Totals::from_results(&results);
     Ok(RunOutcome {
         results,
         totals,
         errors,
         advice,
+        months,
     })
+}
+
+/// Resolve the range once for the whole run, using the first repository Git can
+/// resolve it in. Grouped runs need shared bucket boundaries, so a range that no
+/// repository can resolve is a run-level error.
+fn resolve_shared_range(
+    repositories: &[Repository],
+    range: &DateRange,
+) -> Result<ResolvedDateRange, RunError> {
+    let mut last_error = None;
+    for repository in repositories {
+        match resolve_date_range(&repository.path, &range.start, &range.end) {
+            Ok(resolved) => return Ok(resolved),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(RunError(match last_error {
+        Some(error) => format!("cannot resolve the date range: {error}"),
+        None => "cannot resolve the date range".to_owned(),
+    }))
 }
 
 const NUMSTAT_CHUNK_SIZE: usize = 64;
@@ -161,7 +279,8 @@ const NUMSTAT_CHUNK_SIZE: usize = 64;
 struct Selection {
     repo: PathBuf,
     author: Option<String>,
-    revisions: Vec<String>,
+    /// Revisions per bucket; a single group when the run is not grouped.
+    groups: Vec<Vec<String>>,
 }
 
 #[derive(Debug)]
@@ -173,6 +292,7 @@ struct SelectionOutcome {
 #[derive(Debug, Clone, Copy)]
 struct NumstatTask<'a> {
     repository_index: usize,
+    group_index: usize,
     repo: &'a std::path::Path,
     revisions: &'a [String],
 }
@@ -180,7 +300,8 @@ struct NumstatTask<'a> {
 fn select_one(
     repository: &Repository,
     settings: &Settings,
-    range: Option<&crate::git::ResolvedDateRange>,
+    range: Option<&ResolvedDateRange>,
+    buckets: Option<&[MonthBucket]>,
 ) -> SelectionOutcome {
     let (author, advice) = match &settings.author_mode {
         AuthorMode::All => (None, None),
@@ -205,20 +326,39 @@ fn select_one(
             }
         },
     };
-    let revisions = match range {
-        Some(range) => select_revisions_resolved(&repository.path, range, author.as_deref()),
-        None => select_revisions(
+    let groups = match (range, buckets) {
+        (Some(range), Some(buckets)) => {
+            select_timed_revisions_resolved(&repository.path, range, author.as_deref()).map(
+                |revisions| {
+                    let mut groups = vec![Vec::new(); buckets.len()];
+                    for (revision, timestamp) in revisions {
+                        // rev-list applied the same bounds the buckets partition,
+                        // so every revision lands in exactly one bucket.
+                        if let Some(index) = bucket_index(buckets, timestamp) {
+                            groups[index].push(revision);
+                        }
+                    }
+                    groups
+                },
+            )
+        }
+        (Some(range), None) => {
+            select_revisions_resolved(&repository.path, range, author.as_deref())
+                .map(|revisions| vec![revisions])
+        }
+        (None, _) => select_revisions(
             &repository.path,
             &settings.range.start,
             &settings.range.end,
             author.as_deref(),
-        ),
+        )
+        .map(|revisions| vec![revisions]),
     };
-    let result = revisions
-        .map(|revisions| Selection {
+    let result = groups
+        .map(|groups| Selection {
             repo: repository.path.clone(),
             author,
-            revisions,
+            groups,
         })
         .map_err(|error| Diagnostic {
             repo: repository.path.clone(),

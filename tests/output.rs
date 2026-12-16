@@ -41,6 +41,7 @@ fn report<'a>(
         excluded_extensions: &[],
         results,
         show_all: false,
+        months: None,
     }
 }
 
@@ -253,6 +254,7 @@ fn json_has_a_stable_envelope_with_errors_advice_and_derived_totals() {
             repo: PathBuf::from("warn"),
             message: "advice".to_owned(),
         }],
+        months: None,
     };
     let output = render_json(
         &range,

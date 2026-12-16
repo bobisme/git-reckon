@@ -20,6 +20,22 @@ pub enum OutputFormat {
     Tsv,
 }
 
+/// A period to split the selected range into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupBy {
+    /// Local-time calendar months.
+    Month,
+}
+
+impl GroupBy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Month => "month",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "git-reckon",
@@ -70,6 +86,10 @@ pub struct Cli {
     /// Range end as a Git date expression. Overrides the month end.
     #[arg(long)]
     pub end: Option<String>,
+
+    /// Split the range into periods, e.g. `--by month --start 2025-01-01 --end 2026-01-01`.
+    #[arg(long, value_enum, value_name = "PERIOD")]
+    pub by: Option<GroupBy>,
 
     /// Filter every repository with this Git author pattern.
     #[arg(long, conflicts_with = "all_authors")]

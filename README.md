@@ -173,6 +173,28 @@ git reckon --month 2026-09 --all-authors --format csv > stats-2026-09.csv
 ```
 
 Put local nested paths and exclusions in that root's `.git-reckon.toml`.
+
+### Several months in one run
+
+`--by month` splits the selected range into local calendar months:
+
+```console
+git reckon --by month --start 2025-01-01 --end 2026-01-01 --all-authors --json
+```
+
+Each repository's history is read once for the whole span. Commits are grouped by committer
+date at local midnight on the first of each month, the same bounds `--month` uses, so each
+month matches a separate `--month` run. Months with no commits still appear, with zero totals.
+A `--start` or `--end` that falls inside a month clips that month to the requested range.
+
+- `pretty` prints one row per month, then the overall summary.
+- `json` adds `"by": "month"` and a `months` array of `{ month, range, results, totals }`.
+  The top-level `results` and `totals` still cover the whole range.
+- `csv` and `tsv` add a leading `month` column. Each month ends with its own `TOTAL` row.
+- `text` adds a `MONTH <label> <start> <end>` record per month. `RESULT` and `TOTAL` records
+  carry the month as their first field, and a final `TOTAL all …` record covers the range.
+
+`by = "month"` sets the same thing in `.git-reckon.toml`.
 The executable needs no machine-specific source directory.
 
 ## Migration from `combined_range_stats.py`

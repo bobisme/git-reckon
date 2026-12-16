@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use glob::Pattern;
 use serde::Deserialize;
 
-use crate::cli::{Cli, DateRange, OutputFormat, normalize_extension, resolve_date_range};
+use crate::cli::{Cli, DateRange, GroupBy, OutputFormat, normalize_extension, resolve_date_range};
 use crate::model::AuthorMode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,7 @@ pub struct Settings {
     pub excluded_repos: Vec<String>,
     pub excluded_extensions: Vec<String>,
     pub range: DateRange,
+    pub group_by: Option<GroupBy>,
     pub author_mode: AuthorMode,
     pub show_all: bool,
     pub output_format: OutputFormat,
@@ -36,6 +37,7 @@ struct ConfigFile {
     month: Option<String>,
     start: Option<String>,
     end: Option<String>,
+    by: Option<GroupBy>,
     author: Option<String>,
     all_authors: bool,
     show_all: bool,
@@ -131,6 +133,7 @@ pub fn load_settings(
         excluded_repos,
         excluded_extensions,
         range,
+        group_by: cli.by.or(config.by),
         author_mode,
         show_all: cli.show_all || config.show_all,
         output_format,
