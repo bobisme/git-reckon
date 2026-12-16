@@ -1,0 +1,16 @@
+# bones event log v1
+# fields: wall_ts_us	agent	itc	parents	type	item_id	data	event_hash
+1797379855438673	git-reckon-dev	itc:AQ		item.create	bn-14g	{"description":"GH issue #2. --by month with --start/--end: one rev-list per repo over the span (%H %ct), bucket by committer date in local-time calendar months, one numstat pass. JSON: schema_version 2 with months:[{range,results,totals}] + overall totals; single-range output unchanged. CSV/TSV leading month column; text one table per month. Empty months included as zeros. --by month without --start/--end is an error.","kind":"task","size":"m","title":"Add --by month: several months in one run (GH #2)"}	blake3:J6HeIobZ0_6ju-iTw2-wONKqBNckh4stVwXHHqQlxt8
+1797379860339727	git-reckon-dev	itc:AQ		item.move	bn-14g	{"state":"doing"}	blake3:8TMT2XsYVj1o52r0c4nsOu1AUlm3SLoex04XD0ojmko
+1797379860351352	git-reckon-dev	itc:AQ		item.assign	bn-14g	{"action":"assign","agent":"git-reckon-dev"}	blake3:EV-PM0qBf3DcBipjrt3UZuY0w174Zgicp_Fs4FJHQyE
+1797379860380620	git-reckon-dev	itc:AQ		item.comment	bn-14g	{"body":"Started in workspace bn-14g"}	blake3:ejxG8_ciaaq_LCtWKq4KwNzsC3Rr-zjGPhoA8rC8LUg
+1797380216973700	1	itc:AQ		item.comment	bn-14g	{"body":"Implemented and committed in ws bn-14g; just check green; 12-month real-data parity with --month verified. Awaiting user go-ahead to merge."}	blake3:NgviqGxk9HtpFFk7LtfRkWPPLJPe4wExj4-V9FSlj98
+1797380350047390	git-reckon-dev	itc:AQ		item.move	bn-14g	{"reason":"Merged to main @ 180e9dc","state":"done"}	blake3:T6OpPdd8osA4PDQGJaU09NTG8RkbzDiLFvMLYN5kUBE
+1797380387525314	git-reckon-dev	itc:AQ		item.create	bn-36d	{"description":"tests/by_month.rs csv test compares against std canonicalize; app uses dunce since PR #1, so Windows would see a \\\\?\\ path mismatch.","kind":"task","size":"xs","title":"by_month CSV test: use dunce::canonicalize for Windows"}	blake3:5kmea1YhHs3xvrYvABe-vgl_ZWMTpb8OV3Li3fEFZg0
+1797380387577743	git-reckon-dev	itc:AQ		item.move	bn-36d	{"state":"doing"}	blake3:NsU6u3J6TnUNfFn02Vy4fwe0ixOlGHsKKCeZXLuGtVw
+1797380387586104	git-reckon-dev	itc:AQ		item.assign	bn-36d	{"action":"assign","agent":"git-reckon-dev"}	blake3:tpjc3UxIKpKht4id91ula5t6Eisb_Mw__2vqJ1SYiEo
+1797380393244927	git-reckon-dev	itc:AQ		item.move	bn-36d	{"reason":"merged","state":"done"}	blake3:NPTlk5CN3hJ5oAd_FWRcKPlrzKOieKWYUI4_3V6xiuM
+1797381270255175	git-reckon-dev	itc:AQ		item.create	bn-1b4	{"description":"Generate mezzotint plate (Codex imagegen), render README cover (docs/git-reckon.webp) + social preview JPG, add crates.io metadata to Cargo.toml (description, license, repository, readme, keywords, categories, include list), dry-run, publish 0.1.0.","kind":"task","size":"s","title":"Publish git-reckon to crates.io with mezzotint project art"}	blake3:oVsIX27FmcZTpziLTr_0j7B-0CHVC0MS3RAqqr85TKY
+1797381270747479	git-reckon-dev	itc:AQ		item.move	bn-1b4	{"state":"doing"}	blake3:vAmx-_C7cIITB-DITLl4iXHKjwxPlzBxKe5d7vKuOus
+1797381270753300	git-reckon-dev	itc:AQ		item.assign	bn-1b4	{"action":"assign","agent":"git-reckon-dev"}	blake3:AUo7IvHIpyQUgGfBYflLDOVaYFd1T3NLk4jFaTVXGZ8
+1797381409801760	git-reckon-dev	itc:AQ		item.move	bn-1b4	{"reason":"Published git-reckon 0.1.0 to crates.io; merged 2b227d5; tagged v0.1.0","state":"done"}	blake3:x2K3K-04i5G91PvFtLaPm5W15HSrlquRgEISLFzCxwc
