@@ -188,7 +188,7 @@ fn csv_adds_a_month_column_and_a_total_row_per_month() {
         ],
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let repo = fixture.path().canonicalize().unwrap();
+    let repo = dunce::canonicalize(fixture.path()).unwrap();
     let repo = repo.to_string_lossy();
     assert_eq!(
         stdout,
